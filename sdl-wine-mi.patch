@@ -1,0 +1,23 @@
+AI-generated, see README "AI usage". Modifies SDL (zlib license): SDL HIDAPI on Windows reads
+USB interface numbers only for devices on a USB bus; under Wine the bus is WINEBUS, so read "&MI_xx" from the path.
+
+--- a/src/hidapi/windows/hid.c
++++ b/src/hidapi/windows/hid.c
+@@ -930,7 +930,16 @@
+ 			hid_internal_get_ble_info(dev, detect_bus_type_result.dev_node);
+ 		break;
+ 
+-	case HID_API_BUS_UNKNOWN:
++	case HID_API_BUS_UNKNOWN: {
++		/* Wine: the parent is WINEBUS\..., not USB, but the path still carries "&MI_xx" */
++		wchar_t *upper = _wcsdup(path);
++		if (upper) {
++			hid_internal_towupper(upper);
++			dev->interface_number = hid_internal_extract_int_token_value(upper, L"&MI_");
++			free(upper);
++		}
++		break;
++	}
+ 	case HID_API_BUS_SPI:
+ 	case HID_API_BUS_I2C:
+ 		/* shut down -Wswitch */

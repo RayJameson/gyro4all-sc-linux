@@ -1,0 +1,45 @@
+#!/bin/sh
+# AI-generated, see README "AI usage".
+# Steam launch option for Gyro4All games with the Steam Controller (2026): gyro4all-sc [VAR=value ...] %command%
+# Shows the real controller to the game's Wine and points Gyro4All's SDL at the patched build from build.sh,
+# if that build is at least as new as the SDL inside the game's Gyro4All/gyrolib.dll.
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}/gyro4all-sdl
+LOG=$DATA/wrapper.log
+mkdir -p "$DATA"
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+warn() {
+    log "$*"
+    command -v notify-send >/dev/null && notify-send -a gyro4all-sc "gyro4all-sc" "$*"
+}
+
+# Game folder: Steam's install path, else the last ".../steamapps/common/<Game>/...exe" argument.
+dir=${STEAM_COMPAT_INSTALL_PATH:-}
+if [ -z "$dir" ]; then
+    for arg; do
+        case $arg in */steamapps/common/*.exe | */steamapps/common/*.EXE)
+            rest=${arg#*/steamapps/common/}
+            dir=${arg%%/steamapps/common/*}/steamapps/common/${rest%%/*} ;;
+        esac
+    done
+fi
+
+need=
+[ -n "$dir" ] && need=$(find "$dir" -maxdepth 6 -ipath '*/gyro4all/gyrolib.dll' -exec grep -a -o -h 'SDL3-3\.[0-9]*\.[0-9]*' {} + 2>/dev/null \
+    | sed 's/^SDL3-//' | sort -V | tail -n 1)
+have=$(cat "$DATA/VERSION" 2>/dev/null)
+
+if [ -z "$have" ]; then
+    warn "No patched SDL built yet: gyro off this session. Run build.sh${need:+ $need}"
+elif [ -n "$need" ] && [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | tail -n 1)" != "$have" ]; then
+    warn "Game's Gyro4All uses SDL $need, patched build is $have: gyro off this session. Run build.sh $need"
+else
+    log "game '${dir:-?}': gyrolib SDL ${need:-not found}, using patched SDL $have"
+    # SDL tries each entry; Windows refuses the DLL of the wrong bitness, so the matching one loads.
+    export SDL3_DYNAMIC_API="Z:$DATA/SDL3-wine-x64.dll,Z:$DATA/SDL3-wine-x86.dll"
+fi
+
+exec env -u SDL_GAMECONTROLLER_IGNORE_DEVICES \
+    PROTON_ENABLE_HIDRAW=0x28DE/0x1302,0x28DE/0x1303,0x28DE/0x1304,0x28DE/0x1305 \
+    WINEDLLOVERRIDES="winmm=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
+    "$@"
